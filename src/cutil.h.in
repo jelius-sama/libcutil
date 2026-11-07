@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -68,7 +69,6 @@ typedef struct {
     bool (*is_empty)(void *st);
     void (*free)(void *st);
 } cutil_stack_namespace;
-
 extern const cutil_stack_namespace stack;
 
 #define STACK_INIT_CAPACITY 4
@@ -97,5 +97,47 @@ extern const cutil_stack_namespace stack;
 #define cutil_stack_capacity(st)  (stack.capacity((st)))
 #define cutil_stack_is_empty(st)  (stack.is_empty((st)))
 #define cutil_stack_free(st)      (stack.free((st)))
+
+/* ERROR HANDLING */
+// Payload can safely hold any pointer or any integer type up to pointer-width
+typedef union {
+    void *ptr;
+    intptr_t num;
+} ResultPayload;
+
+typedef struct {
+    bool is_ok;
+    ResultPayload value;
+    String error; // Only populated if is_ok == false
+} Result;
+
+typedef struct {
+    Result (*ok_ptr)(void *ptr);
+    Result (*ok_num)(intptr_t num);
+    Result (*err)(const char *msg);
+    void (*destroy)(Result *res);
+    bool (*is_ok)(const Result *res);
+    bool (*is_err)(const Result *res);
+    void *(*unwrap_ptr)(const Result *res);
+    intptr_t (*unwrap_num)(const Result *res);
+    void *(*expect_ptr)(const Result *res, const char *msg);
+    intptr_t (*expect_num)(const Result *res, const char *msg);
+} cutil_result_namespace;
+extern const cutil_result_namespace result;
+
+// If the expression returns an Error Result, it immediately returns that Error up the chain.
+#define CUTIL_RESULT_TRY_PTR(assign_var, expr) \
+    do { \
+        Result _res = (expr); \
+        if (!_res.is_ok) return _res; \
+        (assign_var) = _res.value.ptr; \
+    } while(0)
+
+#define CUTIL_RESULT_TRY_NUM(assign_var, expr) \
+    do { \
+        Result _res = (expr); \
+        if (!_res.is_ok) return _res; \
+        (assign_var) = _res.value.num; \
+    } while(0)
 
 #endif // CUTIL_H_

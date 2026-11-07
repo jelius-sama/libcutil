@@ -40,7 +40,7 @@ if(CMAKE_BUILD_TYPE AND NOT "${UPPER_BUILD_TYPE}" STREQUAL "DEBUG")
     list(APPEND CFLAGS -Wp,-D_FORTIFY_SOURCE=3)
 endif()
 
-add_library(cutil SHARED src/cutil.c src/string.c src/stack.c)
+add_library(cutil SHARED src/cutil.c src/string.c src/stack.c src/error.c)
 
 set_target_properties(cutil PROPERTIES
     VERSION ${PROJECT_VERSION}

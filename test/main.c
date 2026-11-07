@@ -2,7 +2,10 @@
 #include <cutil.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int tests_run = 0;
 static int tests_failed = 0;
@@ -253,6 +256,129 @@ bool test_stack_growth_capacity() {
 }
 
 // ============================================================================
+// RESULT MODULE TESTS
+// ============================================================================
+
+bool test_result_ok_num() {
+    Result res = result.ok_num(420);
+
+    bool check1 = result.is_ok(&res);
+    bool check2 = !result.is_err(&res);
+    bool check3 = (result.unwrap_num(&res) == 420);
+    bool check4 = (result.expect_num(&res, "Should not panic") == 420);
+
+    result.destroy(&res); // Safe to call on OK (does nothing)
+    return check1 && check2 && check3 && check4;
+}
+
+bool test_result_ok_ptr() {
+    int dummy_val = 69;
+    Result res = result.ok_ptr(&dummy_val);
+
+    bool check1 = result.is_ok(&res);
+    bool check2 = (result.unwrap_ptr(&res) == &dummy_val);
+    bool check3 = (*(int *)result.expect_ptr(&res, "Should not panic") == 69);
+
+    result.destroy(&res);
+    return check1 && check2 && check3;
+}
+
+bool test_result_err() {
+    Result res = result.err("File not found");
+
+    bool check1 = !result.is_ok(&res);
+    bool check2 = result.is_err(&res);
+
+    // Verify the error string was properly allocated
+    bool check3 = (res.error.data != NULL) && (res.error.len == 14) &&
+                  (strncmp(res.error.data, "File not found", 14) == 0);
+
+    result.destroy(&res); // MUST be called to free the error string
+
+    // Verify destruction worked
+    bool check4 = (res.error.data == NULL && res.error.len == 0);
+
+    return check1 && check2 && check3 && check4;
+}
+
+static Result _helper_returns_ok() { return result.ok_num(10); }
+
+static Result _helper_returns_err() { return result.err("Simulated failure"); }
+
+static Result _helper_try_macro_success_path() {
+    intptr_t val;
+    // Should extract 10 and continue execution
+    CUTIL_RESULT_TRY_NUM(val, _helper_returns_ok());
+    return result.ok_num(val * 2);
+}
+
+static Result _helper_try_macro_fail_path() {
+    intptr_t val;
+    // Should immediately return the Error Result to the caller
+    CUTIL_RESULT_TRY_NUM(val, _helper_returns_err());
+    return result.ok_num(999); // This line should NEVER execute
+}
+
+bool test_result_try_macros() {
+    // 1. Test success path
+    Result res_ok = _helper_try_macro_success_path();
+    bool check1 = result.is_ok(&res_ok) && (result.unwrap_num(&res_ok) == 20);
+    result.destroy(&res_ok);
+
+    // 2. Test early-return failure path
+    Result res_err = _helper_try_macro_fail_path();
+    bool check2 = result.is_err(&res_err) &&
+                  (strncmp(res_err.error.data, "Simulated failure", 17) == 0);
+    result.destroy(&res_err);
+
+    return check1 && check2;
+}
+
+bool test_result_unwrap_panic() {
+    // Flush stdout/stderr before forking so we don't get duplicate prints
+    fflush(stdout);
+    fflush(stderr);
+
+    pid_t pid = fork();
+
+    if (pid < 0) {
+        // Fork failed
+        return false;
+    } else if (pid == 0) {
+        /* CHILD PROCESS */
+        // Redirect stderr to /dev/null if you don't want the panic message
+        // cluttering your test output. Remove this if you want to see the
+        // error!
+        freopen("/dev/null", "w", stderr);
+
+        Result res = result.err("Expected Panic");
+
+        // This should trigger abort() and terminate the child
+        result.unwrap_num(&res);
+
+        // If we reach here, the unwrap failed to abort!
+        exit(0);
+    } else {
+        /* PARENT PROCESS */
+        int status;
+        waitpid(pid, &status, 0);
+
+        // Verify the child did NOT exit normally
+        if (WIFEXITED(status)) {
+            return false;
+        }
+
+        // Verify the child was terminated by a signal
+        if (WIFSIGNALED(status)) {
+            // Verify the signal was SIGABRT (caused by abort())
+            return WTERMSIG(status) == SIGABRT;
+        }
+    }
+
+    return false;
+}
+
+// ============================================================================
 // MAIN RUNNER ENTRYPOINT
 // ============================================================================
 
@@ -261,7 +387,7 @@ int main() {
     printf("        LIBCUTIL          \n");
     printf("============================\n");
 
-    // String Modules
+    // String Module
     RUN_TEST(test_new_and_destroy);
     RUN_TEST(test_equals);
     RUN_TEST(test_trim);
@@ -273,10 +399,17 @@ int main() {
     RUN_TEST(test_cut_prefix);
     RUN_TEST(test_cut_suffix);
 
-    // Stack Modules
+    // Stack Module
     RUN_TEST(test_stack_basic_and_vtable);
     RUN_TEST(test_stack_macro_interface);
     RUN_TEST(test_stack_growth_capacity);
+
+    // Error Module
+    RUN_TEST(test_result_ok_num);
+    RUN_TEST(test_result_ok_ptr);
+    RUN_TEST(test_result_err);
+    RUN_TEST(test_result_try_macros);
+    RUN_TEST(test_result_unwrap_panic);
 
     printf("============================\n");
     printf("Summary: %d/%d Tests Passed.\n", (tests_run - tests_failed),
