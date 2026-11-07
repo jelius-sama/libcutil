@@ -1,6 +1,10 @@
 #ifndef CUTIL_H_
 #define CUTIL_H_
 
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+
 #define CUTIL_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
 #define CUTIL_VERSION_MINOR @PROJECT_VERSION_MINOR@
 #define CUTIL_VERSION_PATCH @PROJECT_VERSION_PATCH@
@@ -11,12 +15,26 @@ typedef struct {
     int patch;
 } Version;
 
+typedef struct {
+    char *data;
+    size_t len;
+} String;
+
+typedef struct {
+    String (*new)(const char *data);
+    void (*destroy)(String *str);
+    bool (*equals)(const String *s1, const String *s2);
+    void (*trim)(String *str);
+    String (*sprint)(const char *fmt, ...);
+    void (*fprint)(FILE *stream, const char *fmt, ...);
+    void (*print)(const char *fmt, ...);
+} cutil_string_namespace;
+extern const cutil_string_namespace string;
+
 // Returns the version structure by value
 Version get_version();
 
 // Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
 int compare_version(Version v1, Version v2);
-
-int add(int a, int b);
 
 #endif // CUTIL_H_
