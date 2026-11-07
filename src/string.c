@@ -39,34 +39,225 @@ static inline bool cutil_string_equals(const String *s1, const String *s2) {
     return memcmp(s1->data, s2->data, s1->len) == 0;
 }
 
-// Trim leading and trailing whitespace
-static inline void cutil_string_trim(String *str) {
+// Trim leading whitespace (modifies in-place)
+static inline void cutil_string_trim_prefix(String *str) {
     if (!str || !str->data || str->len == 0)
         return;
 
     size_t start = 0;
-    size_t end = str->len;
-
-    // Find first non-whitespace character
     while (start < str->len && isspace((unsigned char)str->data[start])) {
         start++;
     }
 
-    // Find last non-whitespace character
-    while (end > start && isspace((unsigned char)str->data[end - 1])) {
+    if (start > 0) {
+        str->len -= start;
+        // Shift remaining data to the front
+        memmove(str->data, str->data + start, str->len);
+    }
+}
+
+// Trim trailing whitespace (modifies in-place)
+static inline void cutil_string_trim_suffix(String *str) {
+    if (!str || !str->data || str->len == 0)
+        return;
+
+    size_t end = str->len;
+    while (end > 0 && isspace((unsigned char)str->data[end - 1])) {
         end--;
     }
 
-    size_t new_len = end - start;
+    // Just shrink the length, no moving needed
+    str->len = end;
+}
 
-    // Shift data to the front if we had leading whitespace
-    if (start > 0) {
-        memmove(str->data, str->data + start, new_len);
+// Trim both leading and trailing whitespace
+static inline void cutil_string_trim(String *str) {
+    cutil_string_trim_prefix(str);
+    cutil_string_trim_suffix(str);
+}
+
+static inline bool cutil_string_has_prefix(const String *str, void *arg2,
+                                           StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+
+    const char *search_data = NULL;
+    size_t search_len = 0;
+
+    if (is_cstr) {
+        search_data = (const char *)arg2;
+        search_len = search_data ? strlen(search_data) : 0;
+    } else if (arg2) {
+        String *search_str = (String *)arg2;
+        search_data = search_str->data;
+        search_len = search_str->len;
     }
 
-    // Set new null terminator and length
-    str->data[new_len] = '\0';
-    str->len = new_len;
+    bool match =
+        (str && str->len >= search_len) &&
+        (search_len == 0 || memcmp(str->data, search_data, search_len) == 0);
+
+    if (flags & CUTIL_STRF_CONSUME) {
+        if (is_cstr) {
+            free(arg2);
+        } else {
+            cutil_string_destroy((String *)arg2);
+        }
+    }
+
+    return match;
+}
+
+static inline bool cutil_string_has_suffix(const String *str, void *arg2,
+                                           StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+
+    const char *search_data = NULL;
+    size_t search_len = 0;
+
+    if (is_cstr) {
+        search_data = (const char *)arg2;
+        search_len = search_data ? strlen(search_data) : 0;
+    } else if (arg2) {
+        String *s = (String *)arg2;
+        search_data = s->data;
+        search_len = s->len;
+    }
+
+    bool match = (str && str->len >= search_len) &&
+                 (search_len == 0 || memcmp(str->data + str->len - search_len,
+                                            search_data, search_len) == 0);
+
+    if (flags & CUTIL_STRF_CONSUME) {
+        if (is_cstr) {
+            free(arg2);
+        } else {
+            cutil_string_destroy((String *)arg2);
+        }
+    }
+
+    return match;
+}
+
+static inline bool cutil_string_cut_prefix(String *str, void *arg2,
+                                           StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+    bool write_out = (flags & CUTIL_STRF_PRESERVE_SOURCE) != 0;
+
+    if (write_out && is_cstr)
+        return false;
+
+    const char *search_data = NULL;
+    size_t search_len = 0;
+
+    if (is_cstr) {
+        search_data = (const char *)arg2;
+        search_len = search_data ? strlen(search_data) : 0;
+    } else if (arg2) {
+        String *s = (String *)arg2;
+        search_data = s->data;
+        search_len = s->len;
+    }
+
+    bool match = (str && str->len >= search_len && search_len > 0) &&
+                 (memcmp(str->data, search_data, search_len) == 0);
+
+    if (match) {
+        size_t remainder_len = str->len - search_len;
+
+        if (write_out) {
+            String *out_str = (String *)arg2;
+
+            // If requested, free the old buffer before we overwrite it
+            if (flags & CUTIL_STRF_CONSUME) {
+                cutil_string_destroy(out_str);
+            }
+
+            char *new_data = remainder_len > 0 ? malloc(remainder_len) : NULL;
+            if (new_data)
+                memcpy(new_data, str->data + search_len, remainder_len);
+
+            out_str->data = new_data;
+            out_str->len = remainder_len;
+
+            // Claimed the pointer; remove the free flag so we don't destroy it
+            // below
+            flags &= ~CUTIL_STRF_CONSUME;
+        } else {
+            str->len = remainder_len;
+            if (remainder_len > 0)
+                memmove(str->data, str->data + search_len, remainder_len);
+        }
+    }
+
+    // Inline cleanup
+    if (flags & CUTIL_STRF_CONSUME) {
+        if (is_cstr) {
+            free(arg2);
+        } else {
+            cutil_string_destroy((String *)arg2);
+        }
+    }
+
+    return match;
+}
+
+static inline bool cutil_string_cut_suffix(String *str, void *arg2,
+                                           StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+    bool write_out = (flags & CUTIL_STRF_PRESERVE_SOURCE) != 0;
+
+    if (write_out && is_cstr)
+        return false;
+
+    const char *search_data = NULL;
+    size_t search_len = 0;
+
+    if (is_cstr) {
+        search_data = (const char *)arg2;
+        search_len = search_data ? strlen(search_data) : 0;
+    } else if (arg2) {
+        String *s = (String *)arg2;
+        search_data = s->data;
+        search_len = s->len;
+    }
+
+    bool match = (str && str->len >= search_len && search_len > 0) &&
+                 (memcmp(str->data + str->len - search_len, search_data,
+                         search_len) == 0);
+
+    if (match) {
+        size_t remainder_len = str->len - search_len;
+
+        if (write_out) {
+            String *out_str = (String *)arg2;
+
+            if (flags & CUTIL_STRF_CONSUME) {
+                cutil_string_destroy(out_str);
+            }
+
+            char *new_data = remainder_len > 0 ? malloc(remainder_len) : NULL;
+            if (new_data)
+                memcpy(new_data, str->data, remainder_len);
+
+            out_str->data = new_data;
+            out_str->len = remainder_len;
+
+            flags &= ~CUTIL_STRF_CONSUME;
+        } else {
+            str->len = remainder_len;
+        }
+    }
+
+    // Inline cleanup
+    if (flags & CUTIL_STRF_CONSUME) {
+        if (is_cstr) {
+            free(arg2);
+        } else {
+            cutil_string_destroy((String *)arg2);
+        }
+    }
+
+    return match;
 }
 
 // Internal helper to append raw data to a String dynamically
@@ -188,7 +379,7 @@ static inline void cutil_string_fprint(FILE *stream, const char *fmt, ...) {
     if (s.len > 0) {
         fwrite(s.data, 1, s.len, stream);
     }
-    string.destroy(&s); // Clean up the temporary buffer immediately
+    cutil_string_destroy(&s); // Clean up the temporary buffer immediately
 }
 
 // print: writes directly to stdout
@@ -201,14 +392,20 @@ static inline void cutil_string_print(const char *fmt, ...) {
     if (s.len > 0) {
         fwrite(s.data, 1, s.len, stdout);
     }
-    string.destroy(&s);
+    cutil_string_destroy(&s);
 }
 
 const cutil_string_namespace string = {
     .new = cutil_string_new,
     .destroy = cutil_string_destroy,
     .equals = cutil_string_equals,
+    .trim_suffix = cutil_string_trim_suffix,
+    .trim_prefix = cutil_string_trim_prefix,
     .trim = cutil_string_trim,
+    .has_prefix = cutil_string_has_prefix,
+    .has_suffix = cutil_string_has_suffix,
+    .cut_prefix = cutil_string_cut_prefix,
+    .cut_suffix = cutil_string_cut_suffix,
     .sprint = cutil_string_sprint,
     .fprint = cutil_string_fprint,
     .print = cutil_string_print,

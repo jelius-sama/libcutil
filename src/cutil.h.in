@@ -28,11 +28,24 @@ typedef struct {
     size_t len;
 } String;
 
+typedef enum {
+    CUTIL_STRF_NONE       = 0,
+    CUTIL_STRF_CONSUME  = 1 << 0,
+    CUTIL_STRF_CSTR       = 1 << 1,
+    CUTIL_STRF_PRESERVE_SOURCE  = 1 << 2
+} StringFlags;
+
 typedef struct {
     String (*new)(const char *data);
     void (*destroy)(String *str);
     bool (*equals)(const String *s1, const String *s2);
+    void (*trim_prefix)(String *str);
+    void (*trim_suffix)(String *str);
     void (*trim)(String *str);
+    bool (*has_prefix)(const String *str, void *prefix, StringFlags flags);
+    bool (*has_suffix)(const String *str, void *suffix, StringFlags flags);
+    bool (*cut_prefix)(String *str, void *prefix, StringFlags flags);
+    bool (*cut_suffix)(String *str, void *suffix, StringFlags flags);
     String (*sprint)(const char *fmt, ...);
     void (*fprint)(FILE *stream, const char *fmt, ...);
     void (*print)(const char *fmt, ...);

@@ -50,15 +50,15 @@ bool test_equals() {
 bool test_trim() {
     String str = string.new("   Spaces   ");
     string.trim(&str);
-    bool is_trimmed = (strcmp(str.data, "Spaces") == 0 && str.len == 6);
+    bool is_trimmed = (strncmp(str.data, "Spaces", 6) == 0 && str.len == 6);
     string.destroy(&str);
     return is_trimmed;
 }
 
 bool test_sprint() {
     String formatted = string.sprint("Code %d: %s", 200, "OK");
-    bool success =
-        (strcmp(formatted.data, "Code 200: OK") == 0 && formatted.len == 12);
+    bool success = (strncmp(formatted.data, "Code 200: OK", 12) == 0 &&
+                    formatted.len == 12);
     string.destroy(&formatted);
     return success;
 }
@@ -87,25 +87,105 @@ bool test_print() {
     return true;
 }
 
+bool test_has_prefix() {
+    String str = string.new("Bearer token123");
+    String prefix1 = string.new("Bearer ");
+    String prefix2 = string.new("Basic ");
+
+    // Standard check
+    bool match1 = string.has_prefix(&str, &prefix1, CUTIL_STRF_NONE);
+    bool match2 = string.has_prefix(&str, &prefix2, CUTIL_STRF_NONE);
+
+    // C-String flag check
+    bool match3 = string.has_prefix(&str, "Bearer ", CUTIL_STRF_CSTR);
+
+    string.destroy(&str);
+    string.destroy(&prefix1);
+    string.destroy(&prefix2);
+
+    return match1 && !match2 && match3;
+}
+
+bool test_has_suffix() {
+    String str = string.new("report_final.pdf");
+    String suffix1 = string.new(".pdf");
+    String suffix2 = string.new(".txt");
+
+    bool match1 = string.has_suffix(&str, &suffix1, CUTIL_STRF_NONE);
+    bool match2 = string.has_suffix(&str, &suffix2, CUTIL_STRF_NONE);
+    bool match3 = string.has_suffix(&str, ".pdf", CUTIL_STRF_CSTR);
+
+    string.destroy(&str);
+    string.destroy(&suffix1);
+    string.destroy(&suffix2);
+
+    return match1 && !match2 && match3;
+}
+
+bool test_cut_prefix() {
+    String str = string.new("Bearer token123");
+
+    // 1. In-place CSTR cut
+    bool cut1 = string.cut_prefix(&str, "Bearer ", CUTIL_STRF_CSTR);
+    bool check1 =
+        cut1 && (strncmp(str.data, "token123", 8) == 0) && str.len == 8;
+
+    // 2. Write-out cut + Free (arg2 acts as both search term and output
+    // destination)
+    String search_and_out = string.new("tok");
+    bool cut2 = string.cut_prefix(
+        &str, &search_and_out, CUTIL_STRF_PRESERVE_SOURCE | CUTIL_STRF_CONSUME);
+
+    // Original str should be untouched, search_and_out should be overwritten
+    // with remainder "en123"
+    bool check2 = cut2 && (strncmp(str.data, "token123", 8) == 0) &&
+                  (strncmp(search_and_out.data, "en123", 5) == 0);
+
+    string.destroy(&str);
+    string.destroy(&search_and_out);
+
+    return check1 && check2;
+}
+
+bool test_cut_suffix() {
+    String str = string.new("image_001.png");
+
+    // 1. In-place CSTR cut
+    bool cut1 = string.cut_suffix(&str, ".png", CUTIL_STRF_CSTR);
+    bool check1 =
+        cut1 && (strncmp(str.data, "image_001", 9) == 0) && str.len == 9;
+
+    // 2. Write-out cut + Free
+    String search_and_out = string.new("_001");
+    bool cut2 = string.cut_suffix(
+        &str, &search_and_out, CUTIL_STRF_PRESERVE_SOURCE | CUTIL_STRF_CONSUME);
+
+    // Original str remains "image_001", search_and_out receives the front
+    // remainder "image"
+    bool check2 = cut2 && (strncmp(str.data, "image_001", 9) == 0) &&
+                  (strncmp(search_and_out.data, "image", 5) == 0);
+
+    string.destroy(&str);
+    string.destroy(&search_and_out);
+
+    return check1 && check2;
+}
+
 // ============================================================================
 // STACK MODULE TESTS
 // ============================================================================
 
-// 7. Test Basic Push, Peek, Pop operations and VTable Querying Paths
 bool test_stack_basic_and_vtable() {
     int *numbers = NULL;
 
-    // Check empty state using VTable method
     if (!stack.is_empty(numbers))
         return false;
     if (stack.len(numbers) != 0)
         return false;
 
-    // Push elements
     cutil_stack_push(numbers, 69);
     cutil_stack_push(numbers, 420);
 
-    // Verify metadata through VTable selectors
     if (stack.is_empty(numbers))
         return false;
     if (stack.len(numbers) != 2)
@@ -113,7 +193,6 @@ bool test_stack_basic_and_vtable() {
     if (stack.capacity(numbers) != STACK_INIT_CAPACITY)
         return false;
 
-    // Verify lifo structures
     if (cutil_stack_peek(numbers) != 420)
         return false;
     if (cutil_stack_pop(numbers) != 420)
@@ -121,16 +200,13 @@ bool test_stack_basic_and_vtable() {
     if (cutil_stack_pop(numbers) != 69)
         return false;
 
-    // Verify cleanup through VTable interface
     stack.free(numbers);
     return true;
 }
 
-// 8. Test the alternative Macro Wrapper API entry pathways
 bool test_stack_macro_interface() {
     float *floats = NULL;
 
-    // Check empty state using direct macro wrappers
     if (!cutil_stack_is_empty(floats))
         return false;
     if (cutil_stack_len(floats) != 0)
@@ -139,7 +215,6 @@ bool test_stack_macro_interface() {
     cutil_stack_push(floats, 3.14f);
     cutil_stack_push(floats, 2.71f);
 
-    // Verify metadata shortcuts work identically
     if (cutil_stack_is_empty(floats))
         return false;
     if (cutil_stack_len(floats) != 2)
@@ -147,21 +222,16 @@ bool test_stack_macro_interface() {
     if (cutil_stack_capacity(floats) != STACK_INIT_CAPACITY)
         return false;
 
-    // Verify value extraction paths
     if (cutil_stack_pop(floats) != 2.71f)
         return false;
 
-    // Clean via direct Macro pathway
     cutil_stack_free(floats);
     return true;
 }
 
-// 9. Test dynamic internal allocation resizing boundaries
 bool test_stack_growth_capacity() {
     int *stream = NULL;
 
-    // STACK_INIT_CAPACITY is 4; we push 6 items to trigger an automatic scale
-    // multiplication up to 8
     for (int i = 0; i < 6; i++) {
         cutil_stack_push(stream, i * 10);
     }
@@ -169,7 +239,6 @@ bool test_stack_growth_capacity() {
     size_t grown_cap = stack.capacity(stream);
     size_t current_len = stack.len(stream);
 
-    // Ensure state tracks expansion metrics perfectly
     if (current_len != 6) {
         stack.free(stream);
         return false;
@@ -189,7 +258,7 @@ bool test_stack_growth_capacity() {
 
 int main() {
     printf("============================\n");
-    printf("          LIBCUTIL          \n");
+    printf("        LIBCUTIL          \n");
     printf("============================\n");
 
     // String Modules
@@ -199,6 +268,10 @@ int main() {
     RUN_TEST(test_sprint);
     RUN_TEST(test_fprint);
     RUN_TEST(test_print);
+    RUN_TEST(test_has_prefix);
+    RUN_TEST(test_has_suffix);
+    RUN_TEST(test_cut_prefix);
+    RUN_TEST(test_cut_suffix);
 
     // Stack Modules
     RUN_TEST(test_stack_basic_and_vtable);
