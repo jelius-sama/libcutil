@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define CUTIL_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
 #define CUTIL_VERSION_MINOR @PROJECT_VERSION_MINOR@
@@ -15,6 +16,13 @@ typedef struct {
     int patch;
 } Version;
 
+// Returns the version structure by value
+Version get_version();
+
+// Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
+int compare_version(Version v1, Version v2);
+
+/* STRING */
 typedef struct {
     char *data;
     size_t len;
@@ -31,10 +39,50 @@ typedef struct {
 } cutil_string_namespace;
 extern const cutil_string_namespace string;
 
-// Returns the version structure by value
-Version get_version();
+/* STACK */
+typedef int int_st;
+typedef float float_st;
+typedef String string_st;
+typedef char char_st;
+typedef struct {
+    size_t count;
+    size_t capacity;
+} StackHeader;
 
-// Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
-int compare_version(Version v1, Version v2);
+typedef struct {
+    size_t (*len)(void *st);
+    size_t (*capacity)(void *st);
+    bool (*is_empty)(void *st);
+    void (*free)(void *st);
+} cutil_stack_namespace;
+
+extern const cutil_stack_namespace stack;
+
+#define STACK_INIT_CAPACITY 4
+#define cutil_stack_push(st, val)                                                           \
+    do {                                                                                    \
+        if ((st) == NULL) {                                                                 \
+            StackHeader *header =                                                           \
+                malloc(sizeof(StackHeader) + (sizeof(*(st)) * STACK_INIT_CAPACITY));        \
+            header->count = 0;                                                              \
+            header->capacity = STACK_INIT_CAPACITY;                                         \
+            (st) = (void *)(header + 1);                                                    \
+        } else {                                                                            \
+            StackHeader *header = (StackHeader *)(st) - 1;                                  \
+            if (header->count >= header->capacity) {                                        \
+                header->capacity *= 2;                                                      \
+                header = realloc(header,                                                    \
+                                 sizeof(StackHeader) + (sizeof(*(st)) * header->capacity)); \
+            }                                                                               \
+            (st) = (void *)(header + 1);                                                    \
+        }                                                                                   \
+        (st)[((StackHeader *)(st) - 1)->count++] = (val);                                   \
+    } while (0)
+#define cutil_stack_pop(st) ((st)[--((StackHeader *)(st) - 1)->count])
+#define cutil_stack_peek(st) ((st)[((StackHeader *)(st) - 1)->count - 1])
+#define cutil_stack_len(st)       (stack.len((st)))
+#define cutil_stack_capacity(st)  (stack.capacity((st)))
+#define cutil_stack_is_empty(st)  (stack.is_empty((st)))
+#define cutil_stack_free(st)      (stack.free((st)))
 
 #endif // CUTIL_H_

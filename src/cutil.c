@@ -1,6 +1,5 @@
 /*
  * TODO: Implement these
- * 2. Stack
  * 3. Queue
  * 4. Dynamic Array
  * 5. Linked Lists
