@@ -10,16 +10,8 @@
 
 #include "cutil.h"
 
-// Returns the version structure by value
-Version get_version() {
-    Version v = {.major = CUTIL_VERSION_MAJOR,
-                 .minor = CUTIL_VERSION_MINOR,
-                 .patch = CUTIL_VERSION_PATCH};
-    return v;
-}
-
 // Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
-int compare_version(Version v1, Version v2) {
+int compare_version(CutilVersion v1, CutilVersion v2) {
     if (v1.major != v2.major)
         return (v1.major > v2.major) ? 1 : -1;
     if (v1.minor != v2.minor)
@@ -28,3 +20,10 @@ int compare_version(Version v1, Version v2) {
         return (v1.patch > v2.patch) ? 1 : -1;
     return 0;
 }
+
+const Cutil cutil = {
+    .version = {.major = CUTIL_VERSION_MAJOR,
+                .minor = CUTIL_VERSION_MINOR,
+                .patch = CUTIL_VERSION_PATCH},
+    .compare_version = compare_version,
+};
