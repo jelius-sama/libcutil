@@ -29,12 +29,25 @@ typedef struct {
     size_t len;
 } String;
 
+/* ERROR HANDLING - 1 */
 typedef enum {
     CUTIL_STRF_NONE       = 0,
     CUTIL_STRF_CONSUME  = 1 << 0,
     CUTIL_STRF_CSTR       = 1 << 1,
     CUTIL_STRF_PRESERVE_SOURCE  = 1 << 2
 } StringFlags;
+
+typedef union {
+    void *ptr;
+    intptr_t num;
+    String str;
+} ResultPayload;
+
+typedef struct {
+    bool is_ok;
+    ResultPayload value;
+    String error; // Only populated if is_ok == false
+} Result;
 
 typedef struct {
     String (*new)(const char *data);
@@ -50,6 +63,12 @@ typedef struct {
     String (*sprint)(const char *fmt, ...);
     void (*fprint)(FILE *stream, const char *fmt, ...);
     void (*print)(const char *fmt, ...);
+
+    Result (*split)(const String *str, void *delimiter, StringFlags flags);
+    Result (*join)(String *string_stack, void *delimiter, StringFlags flags);
+    Result (*replace)(const String *str, void *old_sub, void *new_sub, StringFlags flags);
+    Result (*find)(const String *str, void *target, StringFlags flags);
+    Result (*slice)(const String *str, size_t start_idx, size_t end_idx);
 } cutil_string_namespace;
 extern const cutil_string_namespace string;
 
@@ -98,30 +117,21 @@ extern const cutil_stack_namespace stack;
 #define cutil_stack_is_empty(st)  (stack.is_empty((st)))
 #define cutil_stack_free(st)      (stack.free((st)))
 
-/* ERROR HANDLING */
-// Payload can safely hold any pointer or any integer type up to pointer-width
-typedef union {
-    void *ptr;
-    intptr_t num;
-} ResultPayload;
-
-typedef struct {
-    bool is_ok;
-    ResultPayload value;
-    String error; // Only populated if is_ok == false
-} Result;
-
+/* ERROR HANDLING - 2 */
 typedef struct {
     Result (*ok_ptr)(void *ptr);
     Result (*ok_num)(intptr_t num);
+    Result (*ok_str)(String str);
     Result (*err)(const char *msg);
     void (*destroy)(Result *res);
     bool (*is_ok)(const Result *res);
     bool (*is_err)(const Result *res);
     void *(*unwrap_ptr)(const Result *res);
     intptr_t (*unwrap_num)(const Result *res);
+    String (*unwrap_str)(const Result *res);
     void *(*expect_ptr)(const Result *res, const char *msg);
     intptr_t (*expect_num)(const Result *res, const char *msg);
+    String (*expect_str)(const Result *res, const char *msg);
 } cutil_result_namespace;
 extern const cutil_result_namespace result;
 

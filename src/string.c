@@ -395,6 +395,389 @@ static inline void cutil_string_print(const char *fmt, ...) {
     cutil_string_destroy(&s);
 }
 
+static inline Result cutil_string_find(const String *str, void *target,
+                                       StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+    const char *t_data = NULL;
+    size_t t_len = 0;
+
+    if (is_cstr) {
+        t_data = (const char *)target;
+        t_len = t_data ? strlen(t_data) : 0;
+    } else if (target) {
+        String *s = (String *)target;
+        t_data = s->data;
+        t_len = s->len;
+    }
+
+    Result res;
+    if (!str || !str->data || !t_data) {
+        res = result.err("Invalid or NULL string input");
+    } else if (t_len == 0) {
+        res = result.ok_num(0);
+    } else if (t_len > str->len) {
+        res = result.err("Target substring not found");
+    } else {
+        bool found = false;
+        size_t found_idx = 0;
+        size_t limit = str->len - t_len;
+
+        for (size_t i = 0; i <= limit; i++) {
+            if (memcmp(str->data + i, t_data, t_len) == 0) {
+                found = true;
+                found_idx = i;
+                break;
+            }
+        }
+        res = found ? result.ok_num((intptr_t)found_idx)
+                    : result.err("Target substring not found");
+    }
+
+    // Inline cleanup
+    if ((flags & CUTIL_STRF_CONSUME) && target) {
+        if (is_cstr) {
+            free(target);
+        } else {
+            string.destroy((String *)target);
+        }
+    }
+
+    return res;
+}
+
+static inline Result cutil_string_slice(const String *str, size_t start_idx,
+                                        size_t end_idx) {
+    if (!str || (!str->data && str->len > 0)) {
+        return result.err("Source string is NULL");
+    }
+    if (start_idx > end_idx || end_idx > str->len) {
+        return result.err("Slice indices out of bounds");
+    }
+
+    size_t slice_len = end_idx - start_idx;
+    String *out = (String *)malloc(sizeof(String));
+    if (!out) {
+        return result.err("Memory allocation failed for String struct");
+    }
+
+    out->data = (char *)malloc(slice_len + 1);
+    if (!out->data) {
+        free(out);
+        return result.err("Memory allocation failed for slice buffer");
+    }
+
+    if (slice_len > 0) {
+        memcpy(out->data, str->data + start_idx, slice_len);
+    }
+    out->data[slice_len] =
+        '\0'; // Hidden null-terminator for C-API compatibility
+    out->len = slice_len;
+
+    return result.ok_ptr(out);
+}
+
+static inline Result cutil_string_split(const String *str, void *delimiter,
+                                        StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+    const char *d_data = NULL;
+    size_t d_len = 0;
+
+    if (is_cstr) {
+        d_data = (const char *)delimiter;
+        d_len = d_data ? strlen(d_data) : 0;
+    } else if (delimiter) {
+        String *s = (String *)delimiter;
+        d_data = s->data;
+        d_len = s->len;
+    }
+
+    if (!str || !str->data || !d_data || d_len == 0) {
+        if ((flags & CUTIL_STRF_CONSUME) && delimiter) {
+            if (is_cstr)
+                free(delimiter);
+            else
+                string.destroy((String *)delimiter);
+        }
+        return result.err("Invalid input or empty delimiter for split");
+    }
+
+    String *parts = NULL; // Dynamic Stack of String structs
+    size_t start = 0;
+    size_t i = 0;
+
+    while (i + d_len <= str->len) {
+        if (memcmp(str->data + i, d_data, d_len) == 0) {
+            size_t part_len = i - start;
+            String part;
+            part.len = part_len;
+            part.data = (char *)malloc(part_len + 1);
+
+            if (!part.data) {
+                for (size_t j = 0; j < stack.len(parts); j++)
+                    string.destroy(&parts[j]);
+                stack.free(parts);
+                if (flags & CUTIL_STRF_CONSUME) {
+                    if (is_cstr)
+                        free(delimiter);
+                    else
+                        string.destroy((String *)delimiter);
+                }
+                return result.err("Out of memory during split");
+            }
+
+            if (part_len > 0)
+                memcpy(part.data, str->data + start, part_len);
+            part.data[part_len] = '\0';
+
+            cutil_stack_push(parts, part);
+            i += d_len;
+            start = i;
+        } else {
+            i++;
+        }
+    }
+
+    // Push the trailing segment after the last delimiter
+    size_t rem_len = str->len - start;
+    String last_part;
+    last_part.len = rem_len;
+    last_part.data = (char *)malloc(rem_len + 1);
+    if (!last_part.data) {
+        for (size_t j = 0; j < stack.len(parts); j++)
+            string.destroy(&parts[j]);
+        stack.free(parts);
+        if (flags & CUTIL_STRF_CONSUME) {
+            if (is_cstr)
+                free(delimiter);
+            else
+                string.destroy((String *)delimiter);
+        }
+        return result.err("Out of memory during split");
+    }
+    if (rem_len > 0)
+        memcpy(last_part.data, str->data + start, rem_len);
+    last_part.data[rem_len] = '\0';
+    cutil_stack_push(parts, last_part);
+
+    // Inline cleanup
+    if (flags & CUTIL_STRF_CONSUME) {
+        if (is_cstr)
+            free(delimiter);
+        else
+            string.destroy((String *)delimiter);
+    }
+
+    return result.ok_ptr(parts);
+}
+
+static inline Result cutil_string_join(String *string_stack, void *delimiter,
+                                       StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+    const char *d_data = NULL;
+    size_t d_len = 0;
+
+    if (is_cstr) {
+        d_data = (const char *)delimiter;
+        d_len = d_data ? strlen(d_data) : 0;
+    } else if (delimiter) {
+        String *s = (String *)delimiter;
+        d_data = s->data;
+        d_len = s->len;
+    }
+
+    if (!d_data && d_len > 0) {
+        if ((flags & CUTIL_STRF_CONSUME) && delimiter) {
+            if (is_cstr)
+                free(delimiter);
+            else
+                string.destroy((String *)delimiter);
+        }
+        return result.err("Invalid delimiter for join");
+    }
+
+    size_t count = stack.len(string_stack);
+    size_t total_len = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        total_len += string_stack[i].len;
+        if (i + 1 < count) {
+            total_len += d_len;
+        }
+    }
+
+    String *out = (String *)malloc(sizeof(String));
+    if (!out) {
+        if ((flags & CUTIL_STRF_CONSUME) && delimiter) {
+            if (is_cstr)
+                free(delimiter);
+            else
+                string.destroy((String *)delimiter);
+        }
+        return result.err("Memory allocation failed for String struct");
+    }
+
+    out->data = (char *)malloc(total_len + 1);
+    if (!out->data) {
+        free(out);
+        if ((flags & CUTIL_STRF_CONSUME) && delimiter) {
+            if (is_cstr)
+                free(delimiter);
+            else
+                string.destroy((String *)delimiter);
+        }
+        return result.err("Memory allocation failed for join buffer");
+    }
+
+    size_t pos = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (string_stack[i].len > 0) {
+            memcpy(out->data + pos, string_stack[i].data, string_stack[i].len);
+            pos += string_stack[i].len;
+        }
+        if (i + 1 < count && d_len > 0) {
+            memcpy(out->data + pos, d_data, d_len);
+            pos += d_len;
+        }
+    }
+    out->data[total_len] = '\0';
+    out->len = total_len;
+
+    // Inline cleanup
+    if ((flags & CUTIL_STRF_CONSUME) && delimiter) {
+        if (is_cstr)
+            free(delimiter);
+        else
+            string.destroy((String *)delimiter);
+    }
+
+    return result.ok_ptr(out);
+}
+
+static inline Result cutil_string_replace(const String *str, void *old_sub,
+                                          void *new_sub, StringFlags flags) {
+    bool is_cstr = (flags & CUTIL_STRF_CSTR) != 0;
+
+    const char *o_data = NULL;
+    size_t o_len = 0;
+    const char *n_data = NULL;
+    size_t n_len = 0;
+
+    if (is_cstr) {
+        o_data = (const char *)old_sub;
+        o_len = o_data ? strlen(o_data) : 0;
+        n_data = (const char *)new_sub;
+        n_len = n_data ? strlen(n_data) : 0;
+    } else {
+        if (old_sub) {
+            o_data = ((String *)old_sub)->data;
+            o_len = ((String *)old_sub)->len;
+        }
+        if (new_sub) {
+            n_data = ((String *)new_sub)->data;
+            n_len = ((String *)new_sub)->len;
+        }
+    }
+
+    if (!str || !str->data || !o_data || o_len == 0 || !n_data) {
+        if (flags & CUTIL_STRF_CONSUME) {
+            if (is_cstr) {
+                if (old_sub)
+                    free(old_sub);
+                if (new_sub)
+                    free(new_sub);
+            } else {
+                if (old_sub)
+                    string.destroy((String *)old_sub);
+                if (new_sub)
+                    string.destroy((String *)new_sub);
+            }
+        }
+        return result.err("Invalid arguments or empty target for replace");
+    }
+
+    size_t count = 0;
+    size_t i = 0;
+    while (i + o_len <= str->len) {
+        if (memcmp(str->data + i, o_data, o_len) == 0) {
+            count++;
+            i += o_len;
+        } else {
+            i++;
+        }
+    }
+
+    size_t new_total_len = str->len + count * (n_len - o_len);
+    String *out = (String *)malloc(sizeof(String));
+    if (!out) {
+        if (flags & CUTIL_STRF_CONSUME) {
+            if (is_cstr) {
+                if (old_sub)
+                    free(old_sub);
+                if (new_sub)
+                    free(new_sub);
+            } else {
+                if (old_sub)
+                    string.destroy((String *)old_sub);
+                if (new_sub)
+                    string.destroy((String *)new_sub);
+            }
+        }
+        return result.err("Memory allocation failed for String struct");
+    }
+
+    out->data = (char *)malloc(new_total_len + 1);
+    if (!out->data) {
+        free(out);
+        if (flags & CUTIL_STRF_CONSUME) {
+            if (is_cstr) {
+                if (old_sub)
+                    free(old_sub);
+                if (new_sub)
+                    free(new_sub);
+            } else {
+                if (old_sub)
+                    string.destroy((String *)old_sub);
+                if (new_sub)
+                    string.destroy((String *)new_sub);
+            }
+        }
+        return result.err("Memory allocation failed for replace buffer");
+    }
+
+    size_t src_pos = 0;
+    size_t dst_pos = 0;
+    while (src_pos < str->len) {
+        if (src_pos + o_len <= str->len &&
+            memcmp(str->data + src_pos, o_data, o_len) == 0) {
+            if (n_len > 0) {
+                memcpy(out->data + dst_pos, n_data, n_len);
+                dst_pos += n_len;
+            }
+            src_pos += o_len;
+        } else {
+            out->data[dst_pos++] = str->data[src_pos++];
+        }
+    }
+    out->data[new_total_len] = '\0';
+    out->len = new_total_len;
+
+    if (flags & CUTIL_STRF_CONSUME) {
+        if (is_cstr) {
+            if (old_sub)
+                free(old_sub);
+            if (new_sub)
+                free(new_sub);
+        } else {
+            if (old_sub)
+                string.destroy((String *)old_sub);
+            if (new_sub)
+                string.destroy((String *)new_sub);
+        }
+    }
+
+    return result.ok_ptr(out);
+}
+
 const cutil_string_namespace string = {
     .new = cutil_string_new,
     .destroy = cutil_string_destroy,
@@ -409,4 +792,9 @@ const cutil_string_namespace string = {
     .sprint = cutil_string_sprint,
     .fprint = cutil_string_fprint,
     .print = cutil_string_print,
+    .split = cutil_string_split,
+    .join = cutil_string_join,
+    .replace = cutil_string_replace,
+    .find = cutil_string_find,
+    .slice = cutil_string_slice,
 };
