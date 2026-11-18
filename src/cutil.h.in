@@ -61,6 +61,7 @@ typedef struct {
     bool (*cut_prefix)(String *str, void *prefix, StringFlags flags);
     bool (*cut_suffix)(String *str, void *suffix, StringFlags flags);
     String (*sprint)(const char *fmt, ...);
+    String (*vsprint)(const char *fmt, va_list args);
     void (*fprint)(FILE *stream, const char *fmt, ...);
     void (*print)(const char *fmt, ...);
 

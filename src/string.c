@@ -789,6 +789,7 @@ const cutil_string_namespace string = {
     .has_suffix = cutil_string_has_suffix,
     .cut_prefix = cutil_string_cut_prefix,
     .cut_suffix = cutil_string_cut_suffix,
+    .vsprint = string_vsprint,
     .sprint = cutil_string_sprint,
     .fprint = cutil_string_fprint,
     .print = cutil_string_print,
