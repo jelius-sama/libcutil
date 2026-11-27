@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.31)
+cmake_minimum_required(VERSION 3.29)
 project(cutil VERSION 0.0.4 LANGUAGES C)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -40,7 +40,7 @@ if(CMAKE_BUILD_TYPE AND NOT "${UPPER_BUILD_TYPE}" STREQUAL "DEBUG")
     list(APPEND CFLAGS -Wp,-D_FORTIFY_SOURCE=3)
 endif()
 
-add_library(cutil SHARED src/cutil.c src/string.c src/stack.c src/error.c)
+add_library(cutil src/cutil.c src/string.c src/stack.c src/error.c)
 
 set_target_properties(cutil PROPERTIES
     VERSION ${PROJECT_VERSION}
