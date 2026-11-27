@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.29)
 project(cutil VERSION 0.0.4 LANGUAGES C)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
 
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/cutil.h.in"
@@ -9,45 +11,18 @@ configure_file(
     @ONLY
 )
 
-set(CFLAGS
-    -pipe
-    -Wall
-    -Werror=format-security
-    -fexceptions
-    -fasynchronous-unwind-tables
-    -fstack-protector-strong
-    -fstack-clash-protection
-    -flto
+add_library(cutil
+    src/cutil.c
+    src/string.c
+    src/stack.c
+    src/error.c
 )
-
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
-    list(APPEND CFLAGS -mbranch-protection=standard)
-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64)$")
-    list(APPEND CFLAGS -fcf-protection=full)
-endif()
-
-set(LDFLAGS
-    -flto
-    -Wl,-z,relro
-    -Wl,-z,now
-    -Wl,-z,noexecstack
-    -Wl,-z,defs
-    -Wl,-z,pack-relative-relocs
-)
-
-string(TOUPPER "${CMAKE_BUILD_TYPE}" UPPER_BUILD_TYPE)
-if(CMAKE_BUILD_TYPE AND NOT "${UPPER_BUILD_TYPE}" STREQUAL "DEBUG")
-    list(APPEND CFLAGS -Wp,-D_FORTIFY_SOURCE=3)
-endif()
-
-add_library(cutil src/cutil.c src/string.c src/stack.c src/error.c)
 
 set_target_properties(cutil PROPERTIES
     VERSION ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR}
+    POSITION_INDEPENDENT_CODE ON
 )
-target_compile_options(cutil PRIVATE ${CFLAGS})
-target_link_options(cutil PRIVATE ${LDFLAGS})
 
 target_include_directories(cutil
     PRIVATE
@@ -56,11 +31,21 @@ target_include_directories(cutil
         "${CMAKE_CURRENT_BINARY_DIR}/include"
 )
 
-if(BUILD_TESTING)
-    message(STATUS "Test suite inclusion enabled.")
+# Keep strict warnings active when developing cutil standalone,
+# without breaking downstream consumers using different compilers.
+if(PROJECT_IS_TOP_LEVEL)
+    target_compile_options(cutil PRIVATE
+        -Wall
+        -Wextra
+        -Werror=format-security
+    )
+endif()
 
+option(CUTIL_BUILD_TESTS "Build cutil test suite" ${PROJECT_IS_TOP_LEVEL})
+if(CUTIL_BUILD_TESTS)
+    enable_testing()
     add_executable(cutil_test test/main.c)
-    target_compile_options(cutil_test PRIVATE ${CFLAGS})
-    target_link_options(cutil_test PRIVATE ${LDFLAGS} -pie)
+    set_target_properties(cutil_test PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(cutil_test PRIVATE cutil)
+    add_test(NAME cutil_test COMMAND cutil_test)
 endif()
